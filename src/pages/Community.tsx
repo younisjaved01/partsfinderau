@@ -1,121 +1,97 @@
 import { useMemo, useState } from 'react';
-import type { Build } from '@/types';
+import { Link } from 'react-router-dom';
 import { useAppStore } from '@/store/AppStore';
-import { buildVehicle, buildValue, buildStats } from '@/services/builds';
-import { vehicleById, vehicleLabel } from '@/data/vehicles';
-import { BuildCard } from '@/components/community/BuildCard';
-import { CreateBuildModal } from '@/components/community/CreateBuildModal';
-import { SectionTitle, StatCard, EmptyState } from '@/components/ui';
-import { IconUsers, IconPlus, IconWrench, IconCart, IconHeart } from '@/components/icons';
+import { sortPosts, compact, type SortMode } from '@/services/forum';
+import { PostCard } from '@/components/community/PostCard';
+import { CreatePostModal } from '@/components/community/CreatePostModal';
+import { CommunityGlyph } from '@/components/community/bits';
+import { IconPlus, IconBolt, IconClock, IconChart } from '@/components/icons';
 
-type Sort = 'popular' | 'newest' | 'value' | 'mods';
+const SORTS: { key: SortMode; label: string; icon: (p: { width?: number; height?: number }) => JSX.Element }[] = [
+  { key: 'hot', label: 'Hot', icon: IconBolt },
+  { key: 'new', label: 'New', icon: IconClock },
+  { key: 'top', label: 'Top', icon: IconChart },
+];
 
 export function Community() {
-  const { state } = useAppStore();
-  const builds = state.builds;
-
-  const [q, setQ] = useState('');
-  const [vehicle, setVehicle] = useState('all');
-  const [region, setRegion] = useState('all');
-  const [sort, setSort] = useState<Sort>('popular');
+  const { state, joinCommunity } = useAppStore();
+  const [sort, setSort] = useState<SortMode>('hot');
   const [creating, setCreating] = useState(false);
 
-  const vehicleOptions = useMemo(() => {
-    const ids = Array.from(new Set(builds.map((b) => b.vehicleId)));
-    return ids.map((id) => ({ id, label: vehicleById(id) ? vehicleLabel(vehicleById(id)!) : id }));
-  }, [builds]);
-  const regionOptions = useMemo(() => Array.from(new Set(builds.map((b) => b.region))).sort(), [builds]);
-
-  const filtered = useMemo(() => {
-    let list = builds.filter((b) => {
-      if (vehicle !== 'all' && b.vehicleId !== vehicle) return false;
-      if (region !== 'all' && b.region !== region) return false;
-      if (q.trim()) {
-        const hay = `${b.title} ${b.tagline} ${b.ownerHandle} ${buildVehicle(b) ? vehicleLabel(buildVehicle(b)!) : ''} ${b.mods.map((m) => m.title).join(' ')}`.toLowerCase();
-        if (!hay.includes(q.trim().toLowerCase())) return false;
-      }
-      return true;
-    });
-    list = [...list];
-    if (sort === 'popular') list.sort((a, b) => b.likes - a.likes);
-    else if (sort === 'newest') list.sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt));
-    else if (sort === 'value') list.sort((a, b) => buildValue(b) - buildValue(a));
-    else if (sort === 'mods') list.sort((a, b) => buildStats(b).mods - buildStats(a).mods);
-    return list;
-  }, [builds, q, vehicle, region, sort]);
-
-  const totalMods = builds.reduce((n, b) => n + b.mods.length, 0);
-  const totalShoppable = builds.reduce((n, b) => n + buildStats(b).linked, 0);
-  const totalLikes = builds.reduce((n, b) => n + b.likes, 0);
-
-  const select = 'rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 text-sm text-ink-100 outline-none focus:border-iq-500/70';
+  const posts = useMemo(() => sortPosts(state.posts, sort), [state.posts, sort]);
+  const topCommunities = [...state.communities].sort((a, b) => b.members - a.members);
 
   return (
     <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <div className="kicker">Community</div>
-          <h1 className="font-display text-2xl font-extrabold text-ink-50">Rig Builds</h1>
+          <h1 className="font-display text-2xl font-extrabold text-ink-50">The Shed</h1>
           <p className="mt-1 max-w-2xl text-sm text-ink-400">
-            Real 4WD builds from the community — every mod links to the catalogue, so a build is a
-            shoppable spec sheet. Tap “Shop this build” to drop the parts straight into a quote.
+            The 4WD community — ask questions, share builds, call out track conditions. Posts can link
+            straight to a catalogue part, so help turns into a quote in one tap.
           </p>
         </div>
-        <button onClick={() => setCreating(true)} className="btn-primary">
-          <IconPlus width={16} height={16} /> Share your build
-        </button>
+        <button onClick={() => setCreating(true)} className="btn-primary"><IconPlus width={16} height={16} /> Create post</button>
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Builds" value={builds.length} icon={<IconUsers width={18} height={18} />} accent />
-        <StatCard label="Total mods" value={totalMods} icon={<IconWrench width={18} height={18} />} />
-        <StatCard label="Shoppable parts" value={totalShoppable} icon={<IconCart width={18} height={18} />} />
-        <StatCard label="Likes" value={totalLikes} icon={<IconHeart width={18} height={18} />} />
-      </div>
-
-      {/* Filters */}
-      <div className="mt-5 flex flex-wrap items-center gap-2">
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search builds, rigs, mods…"
-          className="input max-w-xs"
-        />
-        <select value={vehicle} onChange={(e) => setVehicle(e.target.value)} className={select}>
-          <option value="all">All vehicles</option>
-          {vehicleOptions.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
-        </select>
-        <select value={region} onChange={(e) => setRegion(e.target.value)} className={select}>
-          <option value="all">All regions</option>
-          {regionOptions.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className={select}>
-          <option value="popular">Most liked</option>
-          <option value="newest">Newest</option>
-          <option value="value">Build value</option>
-          <option value="mods">Most mods</option>
-        </select>
-        <span className="ml-auto text-sm text-ink-400">{filtered.length} build{filtered.length === 1 ? '' : 's'}</span>
-      </div>
-
-      <div className="mt-4">
-        <SectionTitle kicker={sort === 'popular' ? 'Trending' : 'Builds'}>
-          {vehicle === 'all' ? 'All community builds' : vehicleOptions.find((v) => v.id === vehicle)?.label}
-        </SectionTitle>
-        {filtered.length === 0 ? (
-          <EmptyState
-            title="No builds match your filters"
-            subtitle="Try clearing the search or filters, or share the first build for this setup."
-            icon={<IconUsers width={32} height={32} />}
-          />
-        ) : (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filtered.map((b: Build, i) => <BuildCard key={b.id} build={b} index={i} />)}
+      <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[1fr_300px]">
+        {/* Feed */}
+        <div>
+          <div className="mb-3 flex items-center gap-1 rounded-xl border border-ink-700 bg-ink-850 p-1">
+            {SORTS.map((s) => {
+              const Icon = s.icon;
+              return (
+                <button
+                  key={s.key}
+                  onClick={() => setSort(s.key)}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${sort === s.key ? 'bg-iq-500/15 text-iq-300' : 'text-ink-300 hover:bg-ink-800'}`}
+                >
+                  <Icon width={15} height={15} /> {s.label}
+                </button>
+              );
+            })}
           </div>
-        )}
+          <div className="space-y-3">
+            {posts.map((p, i) => <PostCard key={p.id} post={p} index={i} />)}
+          </div>
+        </div>
+
+        {/* Sidebar */}
+        <aside className="space-y-4">
+          <div className="card p-4">
+            <div className="kicker mb-2">Communities</div>
+            <div className="space-y-1">
+              {topCommunities.map((c) => (
+                <div key={c.id} className="flex items-center gap-2.5 rounded-lg px-1.5 py-1.5 hover:bg-ink-800">
+                  <CommunityGlyph community={c} size={30} />
+                  <Link to={`/community/c/${c.id}`} className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-ink-100">{c.name}</div>
+                    <div className="text-[11px] text-ink-500">{compact(c.members)} members</div>
+                  </Link>
+                  <button
+                    onClick={() => joinCommunity(c.id)}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${c.joined ? 'border-ink-600 bg-ink-800 text-ink-300' : 'border-iq-500/50 bg-iq-500/10 text-iq-300 hover:bg-iq-500/20'}`}
+                  >
+                    {c.joined ? 'Joined' : 'Join'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="card bg-topo p-4">
+            <div className="kicker mb-1">About</div>
+            <p className="text-sm text-ink-300">
+              Part of PARTS IQ. Keep it friendly, keep it on the tracks. Mention a part number or link a
+              catalogue part and others can price and source it instantly.
+            </p>
+            <button onClick={() => setCreating(true)} className="btn-ghost mt-3 w-full">Create a post</button>
+          </div>
+        </aside>
       </div>
 
-      {creating && <CreateBuildModal onClose={() => setCreating(false)} />}
+      {creating && <CreatePostModal onClose={() => setCreating(false)} />}
     </div>
   );
 }

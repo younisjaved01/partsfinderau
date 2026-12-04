@@ -15,14 +15,16 @@ import type {
   Part,
   SearchResult,
   VehicleQuery,
-  Build,
-  BuildMod,
+  Community,
+  Post,
+  Comment,
+  Vote,
+  PostFlair,
 } from '@/types';
 import { partById } from '@/data/parts';
 import { createRfq, simulateQuote, rollupStatus } from '@/services/rfq';
 import { bestPrice } from '@/services/inventory';
-import { shopItems } from '@/services/builds';
-import { seedBuilds } from '@/data/builds';
+import { seedCommunities, seedPosts, seedComments } from '@/data/forum';
 import { supplierById } from '@/data/suppliers';
 
 /**
@@ -49,8 +51,10 @@ interface AppState {
   searchesToday: number;
   /** Vehicle context that persists across the Find Part → Catalogue workflow. */
   activeVehicle: VehicleQuery | null;
-  /** Community rig builds. */
-  builds: Build[];
+  /** Community forum. */
+  communities: Community[];
+  posts: Post[];
+  comments: Comment[];
 }
 
 type Action =
@@ -66,8 +70,11 @@ type Action =
   | { type: 'ADD_HISTORY'; entry: SearchHistoryEntry }
   | { type: 'PUSH_ACTIVITY'; item: ActivityItem }
   | { type: 'SET_ACTIVE_VEHICLE'; vehicle: VehicleQuery | null }
-  | { type: 'LIKE_BUILD'; buildId: string }
-  | { type: 'ADD_BUILD'; build: Build };
+  | { type: 'VOTE_POST'; postId: string; vote: Vote }
+  | { type: 'VOTE_COMMENT'; commentId: string; vote: Vote }
+  | { type: 'ADD_POST'; post: Post }
+  | { type: 'ADD_COMMENT'; comment: Comment }
+  | { type: 'JOIN_COMMUNITY'; communityId: string };
 
 const STORAGE_KEY = 'parts-iq-state-v2';
 
@@ -181,13 +188,10 @@ function seedState(): AppState {
     ],
     searchesToday: 7,
     activeVehicle: { make: 'Toyota', model: 'Hilux', year: 2021, engine: '2.8L Diesel' },
-    builds: freshBuilds(),
+    communities: seedCommunities.map((c) => ({ ...c })),
+    posts: seedPosts.map((p) => ({ ...p })),
+    comments: seedComments.map((c) => ({ ...c })),
   };
-}
-
-/** Deep-ish copy of the seed builds so reducers never mutate the module data. */
-function freshBuilds(): Build[] {
-  return seedBuilds.map((b) => ({ ...b, specs: b.specs.map((s) => ({ ...s })), mods: b.mods.map((m) => ({ ...m })) }));
 }
 
 function loadState(): AppState {
@@ -196,11 +200,13 @@ function loadState(): AppState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AppState>;
-      // Merge so older persisted state (pre-builds) still gets the community seed.
+      // Merge so older persisted state still gets the forum seed.
       return {
         ...base,
         ...parsed,
-        builds: parsed.builds && parsed.builds.length ? parsed.builds : base.builds,
+        communities: parsed.communities?.length ? parsed.communities : base.communities,
+        posts: parsed.posts?.length ? parsed.posts : base.posts,
+        comments: parsed.comments?.length ? parsed.comments : base.comments,
       };
     }
   } catch {
@@ -286,17 +292,37 @@ function reducer(state: AppState, action: Action): AppState {
       return { ...state, activity: [action.item, ...state.activity].slice(0, 30) };
     case 'SET_ACTIVE_VEHICLE':
       return { ...state, activeVehicle: action.vehicle };
-    case 'LIKE_BUILD':
+    case 'VOTE_POST':
       return {
         ...state,
-        builds: state.builds.map((b) =>
-          b.id === action.buildId
-            ? { ...b, likedByMe: !b.likedByMe, likes: b.likes + (b.likedByMe ? -1 : 1) }
-            : b,
+        posts: state.posts.map((p) =>
+          p.id === action.postId ? { ...p, score: p.score + (action.vote - p.myVote), myVote: action.vote } : p,
         ),
       };
-    case 'ADD_BUILD':
-      return { ...state, builds: [action.build, ...state.builds] };
+    case 'VOTE_COMMENT':
+      return {
+        ...state,
+        comments: state.comments.map((c) =>
+          c.id === action.commentId ? { ...c, score: c.score + (action.vote - c.myVote), myVote: action.vote } : c,
+        ),
+      };
+    case 'ADD_POST':
+      return { ...state, posts: [action.post, ...state.posts] };
+    case 'ADD_COMMENT':
+      return {
+        ...state,
+        comments: [...state.comments, action.comment],
+        posts: state.posts.map((p) =>
+          p.id === action.comment.postId ? { ...p, commentCount: p.commentCount + 1 } : p,
+        ),
+      };
+    case 'JOIN_COMMUNITY':
+      return {
+        ...state,
+        communities: state.communities.map((c) =>
+          c.id === action.communityId ? { ...c, joined: !c.joined, members: c.members + (c.joined ? -1 : 1) } : c,
+        ),
+      };
     default:
       return state;
   }
@@ -317,19 +343,20 @@ interface AppContextValue {
   buyNow: (part: Part, supplierId: string, quantity: number, unitPrice: number) => Order;
   activeVehicle: VehicleQuery | null;
   setActiveVehicle: (vehicle: VehicleQuery | null) => void;
-  likeBuild: (buildId: string) => void;
-  createBuild: (input: CreateBuildInput) => Build;
-  shopBuild: (build: Build) => number;
+  votePost: (postId: string, vote: Vote) => void;
+  voteComment: (commentId: string, vote: Vote) => void;
+  joinCommunity: (communityId: string) => void;
+  createPost: (input: CreatePostInput) => Post;
+  addComment: (postId: string, body: string, parentId?: string) => void;
 }
 
-export interface CreateBuildInput {
+export interface CreatePostInput {
+  communityId: string;
   title: string;
-  tagline: string;
-  vehicleId: string;
-  region: string;
-  story: string;
-  specs: { label: string; value: string }[];
-  mods: BuildMod[];
+  body: string;
+  flair: PostFlair;
+  partId?: string;
+  vehicleId?: string;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -452,37 +479,42 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const likeBuild = useCallback((buildId: string) => dispatch({ type: 'LIKE_BUILD', buildId }), []);
+  const votePost = useCallback((postId: string, vote: Vote) => dispatch({ type: 'VOTE_POST', postId, vote }), []);
+  const voteComment = useCallback((commentId: string, vote: Vote) => dispatch({ type: 'VOTE_COMMENT', commentId, vote }), []);
+  const joinCommunity = useCallback((communityId: string) => dispatch({ type: 'JOIN_COMMUNITY', communityId }), []);
 
-  const createBuild = useCallback((input: CreateBuildInput): Build => {
-    const build: Build = {
-      id: uid('build'),
-      owner: 'You',
-      ownerHandle: '@you',
+  const createPost = useCallback((input: CreatePostInput): Post => {
+    const post: Post = {
+      id: uid('post'),
+      communityId: input.communityId,
+      author: 'u/you',
       title: input.title,
-      tagline: input.tagline,
-      vehicleId: input.vehicleId,
-      region: input.region,
-      story: input.story,
-      specs: input.specs,
-      mods: input.mods,
-      likes: 0,
-      likedByMe: false,
+      body: input.body,
+      flair: input.flair,
       createdAt: new Date().toISOString(),
+      score: 1,
+      myVote: 1,
+      commentCount: 0,
+      partId: input.partId,
+      vehicleId: input.vehicleId,
     };
-    dispatch({ type: 'ADD_BUILD', build });
-    dispatch({ type: 'PUSH_ACTIVITY', item: activity('search', `Published build “${build.title}”`) });
-    return build;
+    dispatch({ type: 'ADD_POST', post });
+    dispatch({ type: 'PUSH_ACTIVITY', item: activity('search', `Posted “${post.title}”`) });
+    return post;
   }, []);
 
-  /** Add every catalogue-linked mod of a build to the quote basket. Returns count. */
-  const shopBuild = useCallback((build: Build): number => {
-    const items = shopItems(build);
-    items.forEach(({ part }) => dispatch({ type: 'ADD_TO_QUOTE', partId: part.id, quantity: 1 }));
-    if (items.length) {
-      dispatch({ type: 'PUSH_ACTIVITY', item: activity('quote', `Shopped build “${build.title}” — ${items.length} parts to quote`) });
-    }
-    return items.length;
+  const addComment = useCallback((postId: string, body: string, parentId?: string) => {
+    const comment: Comment = {
+      id: uid('cm'),
+      postId,
+      parentId,
+      author: 'u/you',
+      body,
+      createdAt: new Date().toISOString(),
+      score: 1,
+      myVote: 1,
+    };
+    dispatch({ type: 'ADD_COMMENT', comment });
   }, []);
 
   const quoteCount = state.quote.reduce((n, l) => n + l.quantity, 0);
@@ -503,11 +535,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       buyNow,
       activeVehicle: state.activeVehicle,
       setActiveVehicle,
-      likeBuild,
-      createBuild,
-      shopBuild,
+      votePost,
+      voteComment,
+      joinCommunity,
+      createPost,
+      addComment,
     }),
-    [state, addToQuote, removeFromQuote, setQuoteQty, clearQuote, quoteCount, sendRfq, respondRfq, awardRfq, cancelRfq, recordSearch, buyNow, setActiveVehicle, likeBuild, createBuild, shopBuild],
+    [state, addToQuote, removeFromQuote, setQuoteQty, clearQuote, quoteCount, sendRfq, respondRfq, awardRfq, cancelRfq, recordSearch, buyNow, setActiveVehicle, votePost, voteComment, joinCommunity, createPost, addComment],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

@@ -73,7 +73,7 @@ export function Layout() {
     { to: '/reports', label: 'Reports', icon: IconChart },
   ];
   const community: NavEntry[] = [
-    { to: '/community', label: 'Rig Builds', icon: IconUsers },
+    { to: '/community', label: 'The Shed', icon: IconUsers, end: true },
   ];
   const secondary: NavEntry[] = [
     { to: '/classic', label: 'Classic Catalogue', icon: IconGrid },

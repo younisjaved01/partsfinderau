@@ -204,40 +204,58 @@ export interface QuoteLine {
 }
 
 // ---------------------------------------------------------------------------
-// Community — rig builds (§ social layer)
+// Community — Reddit-style forum (§ social layer)
 // ---------------------------------------------------------------------------
 
-/** Whether a mod is on the truck, planned, or on the wishlist. */
-export type ModStatus = 'fitted' | 'planned' | 'wishlist';
+/** A single viewer's vote on a post or comment. */
+export type Vote = -1 | 0 | 1;
 
-export interface BuildMod {
+/** A community ("subreddit"), e.g. c/landcruiser. */
+export interface Community {
   id: ID;
-  /** Free-text group (catalogue category, or 'Protection', 'Recovery', …). */
-  category: string;
+  /** Handle shown in the UI, e.g. "c/landcruiser". */
+  name: string;
   title: string;
-  note?: string;
-  /** Links to a catalogue part when a real one exists — otherwise text only. */
-  partId?: ID;
-  status: ModStatus;
+  description: string;
+  members: number;
+  /** Drives the community glyph/accent; 'General' when not a part system. */
+  category: PartCategory | 'General';
+  joined?: boolean;
+  /** Optional link to a catalogue vehicle this community is about. */
+  vehicleId?: ID;
 }
 
-export interface Build {
+export type PostFlair = 'Discussion' | 'Question' | 'Help' | 'Build' | 'Guide' | 'Buy/Sell' | 'News';
+
+export interface Post {
   id: ID;
-  owner: string;
-  ownerHandle: string;
+  communityId: ID;
+  author: string;
   title: string;
-  tagline: string;
-  /** Links to a catalogue vehicle. */
-  vehicleId: ID;
-  region: string;
-  story: string;
-  /** Owner-described highlights (lift, tyres, …) — free text, not catalogue data. */
-  specs: { label: string; value: string }[];
-  mods: BuildMod[];
-  likes: number;
-  likedByMe?: boolean;
-  featured?: boolean;
+  body: string;
+  flair: PostFlair;
   createdAt: string;
+  /** Net score as displayed (already includes any seeded votes). */
+  score: number;
+  /** This viewer's current vote. */
+  myVote: Vote;
+  commentCount: number;
+  pinned?: boolean;
+  /** Optional catalogue references that render as a linked card/chip. */
+  partId?: ID;
+  vehicleId?: ID;
+}
+
+export interface Comment {
+  id: ID;
+  postId: ID;
+  /** Parent comment for threading; undefined = top-level. */
+  parentId?: ID;
+  author: string;
+  body: string;
+  createdAt: string;
+  score: number;
+  myVote: Vote;
 }
 
 // ---------------------------------------------------------------------------
