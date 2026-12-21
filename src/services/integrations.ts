@@ -9,7 +9,7 @@
  * NONE of these are implemented yet — they are the contract, on purpose.
  */
 
-import type { Interpretation, SearchInput, VehicleQuery } from '@/types';
+import type { Interpretation, SearchInput, VehicleQuery, VinDecodeResult } from '@/types';
 
 // --- LLM / reasoning provider (OpenAI, Claude, Gemini, ...) ---------------
 export interface LlmProvider {
@@ -65,6 +65,16 @@ export interface VinProvider {
   decode(vinOrRego: string): Promise<{ make: string; model: string; year: number; engine?: string }>;
 }
 
+/**
+ * Richer VIN / chassis decoder used by VIN-LOCK. Kept separate from the AI
+ * interpretation engine: a real vehicle-data provider (Infomedia, AutoGrab,
+ * PARts Australia) binds here later; the app only ever calls `decodeVin`.
+ */
+export interface VinDecoderProvider {
+  name: string;
+  decode(input: { vin?: string; chassisNumber?: string }): Promise<VinDecodeResult>;
+}
+
 // --- Registration (rego) → vehicle ----------------------------------------
 export interface RegoResult {
   rego: string;
@@ -117,6 +127,7 @@ export interface IntegrationRegistry {
   inventory: InventoryProvider | null;
   supplierApi: SupplierApiProvider | null;
   vin: VinProvider | null;
+  vinDecoder: VinDecoderProvider | null;
   registration: RegistrationProvider | null;
   partsouq: PartsouqProvider | null;
 }
@@ -130,6 +141,7 @@ export const integrations: IntegrationRegistry = {
   inventory: null,
   supplierApi: null,
   vin: null,
+  vinDecoder: null,
   registration: null,
   partsouq: null,
 };

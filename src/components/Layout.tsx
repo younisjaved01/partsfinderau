@@ -58,6 +58,7 @@ export function Layout() {
   const primary: NavEntry[] = [
     { to: '/dashboard', label: 'Dashboard', icon: IconGauge },
     { to: '/catalogue', label: 'Catalogue', icon: IconGrid },
+    { to: '/fitment', label: 'Vehicle Fitment', icon: IconShield },
     { to: '/vehicles', label: 'Vehicles', icon: IconCar },
     { to: '/inventory', label: 'Inventory', icon: IconBox },
   ];

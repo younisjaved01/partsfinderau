@@ -20,8 +20,12 @@ import type {
   Comment,
   Vote,
   PostFlair,
+  VehicleProfile,
+  OverrideRecord,
+  CompatStatus,
 } from '@/types';
 import { partById } from '@/data/parts';
+import { profileToVehicleQuery } from '@/services/vehicleProfile';
 import { createRfq, simulateQuote, rollupStatus } from '@/services/rfq';
 import { bestPrice } from '@/services/inventory';
 import { seedCommunities, seedPosts, seedComments } from '@/data/forum';
@@ -55,6 +59,9 @@ interface AppState {
   communities: Community[];
   posts: Post[];
   comments: Comment[];
+  /** VIN-LOCK: the active verified vehicle, and the manual-override audit log. */
+  vehicleProfile: VehicleProfile | null;
+  overrides: OverrideRecord[];
 }
 
 type Action =
@@ -74,7 +81,11 @@ type Action =
   | { type: 'VOTE_COMMENT'; commentId: string; vote: Vote }
   | { type: 'ADD_POST'; post: Post }
   | { type: 'ADD_COMMENT'; comment: Comment }
-  | { type: 'JOIN_COMMUNITY'; communityId: string };
+  | { type: 'JOIN_COMMUNITY'; communityId: string }
+  | { type: 'SET_VEHICLE_PROFILE'; profile: VehicleProfile }
+  | { type: 'CLEAR_VEHICLE_PROFILE' }
+  | { type: 'UPDATE_PROFILE_FIELD'; field: keyof VehicleProfile; value: string | number }
+  | { type: 'ADD_OVERRIDE'; record: OverrideRecord };
 
 const STORAGE_KEY = 'parts-iq-state-v2';
 
@@ -191,6 +202,8 @@ function seedState(): AppState {
     communities: seedCommunities.map((c) => ({ ...c })),
     posts: seedPosts.map((p) => ({ ...p })),
     comments: seedComments.map((c) => ({ ...c })),
+    vehicleProfile: null,
+    overrides: [],
   };
 }
 
@@ -323,6 +336,20 @@ function reducer(state: AppState, action: Action): AppState {
           c.id === action.communityId ? { ...c, joined: !c.joined, members: c.members + (c.joined ? -1 : 1) } : c,
         ),
       };
+    case 'SET_VEHICLE_PROFILE':
+      return { ...state, vehicleProfile: action.profile, activeVehicle: profileToVehicleQuery(action.profile) };
+    case 'CLEAR_VEHICLE_PROFILE':
+      return { ...state, vehicleProfile: null };
+    case 'UPDATE_PROFILE_FIELD': {
+      if (!state.vehicleProfile) return state;
+      const verified = state.vehicleProfile.verifiedFields.includes(action.field)
+        ? state.vehicleProfile.verifiedFields
+        : [...state.vehicleProfile.verifiedFields, action.field as string];
+      const profile = { ...state.vehicleProfile, [action.field]: action.value, verifiedFields: verified };
+      return { ...state, vehicleProfile: profile, activeVehicle: profileToVehicleQuery(profile) };
+    }
+    case 'ADD_OVERRIDE':
+      return { ...state, overrides: [action.record, ...state.overrides].slice(0, 50) };
     default:
       return state;
   }
@@ -348,6 +375,11 @@ interface AppContextValue {
   joinCommunity: (communityId: string) => void;
   createPost: (input: CreatePostInput) => Post;
   addComment: (postId: string, body: string, parentId?: string) => void;
+  vehicleProfile: VehicleProfile | null;
+  setVehicleProfile: (profile: VehicleProfile) => void;
+  clearVehicleProfile: () => void;
+  updateProfileField: (field: keyof VehicleProfile, value: string | number) => void;
+  recordOverride: (input: { partId: string; partName: string; vehicleLabel: string; status: CompatStatus; reason: string; employee: string }) => void;
 }
 
 export interface CreatePostInput {
@@ -483,6 +515,24 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const voteComment = useCallback((commentId: string, vote: Vote) => dispatch({ type: 'VOTE_COMMENT', commentId, vote }), []);
   const joinCommunity = useCallback((communityId: string) => dispatch({ type: 'JOIN_COMMUNITY', communityId }), []);
 
+  const setVehicleProfile = useCallback((profile: VehicleProfile) => {
+    dispatch({ type: 'SET_VEHICLE_PROFILE', profile });
+    dispatch({ type: 'PUSH_ACTIVITY', item: activity('search', `Vehicle identified — ${[profile.make, profile.model, profile.series].filter(Boolean).join(' ')}`) });
+  }, []);
+  const clearVehicleProfile = useCallback(() => dispatch({ type: 'CLEAR_VEHICLE_PROFILE' }), []);
+  const updateProfileField = useCallback(
+    (field: keyof VehicleProfile, value: string | number) => dispatch({ type: 'UPDATE_PROFILE_FIELD', field, value }),
+    [],
+  );
+  const recordOverride = useCallback(
+    (input: { partId: string; partName: string; vehicleLabel: string; status: CompatStatus; reason: string; employee: string }) => {
+      const record: OverrideRecord = { id: uid('ovr'), at: new Date().toISOString(), ...input };
+      dispatch({ type: 'ADD_OVERRIDE', record });
+      dispatch({ type: 'PUSH_ACTIVITY', item: activity('order', `Manual fitment override by ${input.employee} — ${input.partName.split(' — ')[0]}`) });
+    },
+    [],
+  );
+
   const createPost = useCallback((input: CreatePostInput): Post => {
     const post: Post = {
       id: uid('post'),
@@ -540,8 +590,13 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       joinCommunity,
       createPost,
       addComment,
+      vehicleProfile: state.vehicleProfile,
+      setVehicleProfile,
+      clearVehicleProfile,
+      updateProfileField,
+      recordOverride,
     }),
-    [state, addToQuote, removeFromQuote, setQuoteQty, clearQuote, quoteCount, sendRfq, respondRfq, awardRfq, cancelRfq, recordSearch, buyNow, setActiveVehicle, votePost, voteComment, joinCommunity, createPost, addComment],
+    [state, addToQuote, removeFromQuote, setQuoteQty, clearQuote, quoteCount, sendRfq, respondRfq, awardRfq, cancelRfq, recordSearch, buyNow, setActiveVehicle, votePost, voteComment, joinCommunity, createPost, addComment, setVehicleProfile, clearVehicleProfile, updateProfileField, recordOverride],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

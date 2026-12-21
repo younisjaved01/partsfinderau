@@ -9,6 +9,7 @@ import { partTemplates, type PartTemplate } from './partTemplates';
 import { vehicles, vehicleById, vehicleLabel } from './vehicles';
 import { brands } from './brands';
 import { suppliers } from './suppliers';
+import { fitmentDemoParts } from './fitmentParts';
 
 // ---------------------------------------------------------------------------
 // Deterministic pseudo-randomness so prices/stock are stable between reloads
@@ -198,6 +199,17 @@ function generateParts(): Part[] {
           image: template.image,
           alternativeIds: [], // filled below
           crossReferences: buildCrossReferences(seedBase, tier, mulberry32(hashSeed(seedBase + 'xref'))),
+          // Structured fitment rules for VIN-LOCK. Generated parts are
+          // vehicle-level fits with no attribute gating (they fit the vehicle
+          // regardless of transmission etc.); demo parts carry real gating.
+          fitment: {
+            compatibleVehicles: [vehId],
+            side: template.side,
+            position: template.position,
+            yearRange: { from: vehicle.yearFrom, to: vehicle.yearTo },
+            requiredAttributes: [],
+            dataComplete: true,
+          },
         };
 
         parts.push(part);
@@ -218,7 +230,7 @@ function generateParts(): Part[] {
   return parts;
 }
 
-export const parts: Part[] = generateParts();
+export const parts: Part[] = [...generateParts(), ...fitmentDemoParts];
 
 export const partById = (id: string): Part | undefined => parts.find((p) => p.id === id);
 

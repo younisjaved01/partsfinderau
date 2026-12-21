@@ -9,6 +9,7 @@ import { Parts } from '@/pages/Parts';
 import { Vehicles } from '@/pages/Vehicles';
 import { Catalogue } from '@/pages/Catalogue';
 import { ClassicCatalogue } from '@/pages/ClassicCatalogue';
+import { Fitment } from '@/pages/Fitment';
 import { Community } from '@/pages/Community';
 import { CommunityView } from '@/pages/CommunityView';
 import { PostDetail } from '@/pages/PostDetail';
@@ -35,6 +36,7 @@ export function App() {
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/vehicles" element={<Vehicles />} />
         <Route path="/catalogue" element={<Catalogue />} />
+        <Route path="/fitment" element={<Fitment />} />
         <Route path="/community" element={<Community />} />
         <Route path="/community/c/:communityId" element={<CommunityView />} />
         <Route path="/community/post/:postId" element={<PostDetail />} />

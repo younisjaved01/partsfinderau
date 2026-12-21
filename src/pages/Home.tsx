@@ -10,6 +10,7 @@ import {
   IconArrowRight,
   IconWrench,
   IconTopo,
+  IconShield,
   CategoryIcon,
 } from '@/components/icons';
 import type { PartCategory, VehicleQuery } from '@/types';
@@ -68,6 +69,28 @@ export function Home() {
 
       {/* Search console (vehicle-first) */}
       <SearchConsole variant="hero" initial={vehicle ? { vehicle } : undefined} />
+
+      {/* VIN-LOCK entry */}
+      <button
+        onClick={() => navigate('/fitment')}
+        className="card card-hover group flex w-full items-center gap-4 p-4 text-left ring-1 ring-signal-green/20"
+      >
+        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border border-signal-green/40 bg-signal-green/10 text-signal-green">
+          <IconShield width={26} height={26} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-widest text-signal-green">VIN-LOCK</span>
+            <span className="text-sm font-bold text-ink-50">Identify your vehicle first</span>
+          </div>
+          <p className="mt-0.5 text-xs text-ink-400">
+            Enter a VIN or chassis number and every part is verified against the exact configuration — no more manual-for-automatic mix-ups.
+          </p>
+        </div>
+        <span className="hidden shrink-0 items-center gap-1 text-xs font-semibold text-iq-400 transition-all group-hover:gap-2 sm:inline-flex">
+          Verify fitment <IconArrowRight width={14} height={14} />
+        </span>
+      </button>
 
       {/* Popular searches */}
       <section>

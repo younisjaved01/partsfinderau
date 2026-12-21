@@ -146,6 +146,124 @@ export interface Part {
   /** IDs of alternative parts (same function, different tier). */
   alternativeIds: ID[];
   crossReferences: CrossReference[];
+  /** Structured fitment rules for VIN-LOCK verification (optional). */
+  fitment?: PartFitmentRules;
+}
+
+// ---------------------------------------------------------------------------
+// VIN-LOCK — exact vehicle identification & fitment verification
+// ---------------------------------------------------------------------------
+
+/**
+ * A verified vehicle profile produced by the identification flow. The `source`
+ * and `verifiedFields` make clear what is trusted (VIN decode / manual entry)
+ * versus assumed — the fitment engine only treats present fields as known and
+ * never guesses.
+ */
+export interface VehicleProfile {
+  vin?: string;
+  chassisNumber?: string;
+  make: string;
+  model: string;
+  series?: string;
+  year?: number;
+  buildDate?: string;
+  engine?: string;
+  engineCode?: string;
+  transmission?: string;
+  drivetrain?: string;
+  bodyType?: string;
+  variant?: string;
+  /** Where the profile came from, e.g. "VIN decode (mock)", "Manual entry". */
+  source: string;
+  confidence: 'high' | 'medium' | 'low';
+  /** Field names confirmed by a trusted source — not assumed. */
+  verifiedFields: string[];
+  /** Catalogue vehicle this profile resolved to, when known. */
+  matchedVehicleId?: ID;
+}
+
+export type VinDecodeStatus = 'decoded' | 'partial' | 'unsupported' | 'invalid';
+
+export interface VinDecodeResult {
+  status: VinDecodeStatus;
+  profile?: VehicleProfile;
+  message: string;
+}
+
+/** Vehicle attributes a part's fitment can depend on. */
+export type FitmentAttribute =
+  | 'transmission'
+  | 'engine'
+  | 'engineCode'
+  | 'drivetrain'
+  | 'body'
+  | 'series'
+  | 'buildDate';
+
+/**
+ * Structured compatibility requirements for a part. Extensible: a part declares
+ * only the attributes that actually matter to it (a trailing arm may require
+ * transmission; a clutch, engine + transmission).
+ */
+export interface PartFitmentRules {
+  compatibleVehicles?: ID[];
+  excludedVehicles?: ID[];
+  transmissionCompatibility?: string[];
+  engineCompatibility?: string[];
+  engineCodeCompatibility?: string[];
+  drivetrainCompatibility?: string[];
+  bodyCompatibility?: string[];
+  seriesCompatibility?: string[];
+  yearRange?: { from?: number; to?: number };
+  buildDateRange?: { from?: string; to?: string };
+  side?: PartSide;
+  position?: PartPosition;
+  /** Vehicle attributes that MUST be confirmed to mark the part compatible. */
+  requiredAttributes?: FitmentAttribute[];
+  fitmentNotes?: string[];
+  /** false → the catalogue lacks enough data to establish fitment (→ GREY). */
+  dataComplete?: boolean;
+}
+
+/** Four-state compatibility verdict shown on every result. */
+export type CompatStatus = 'green' | 'red' | 'amber' | 'grey';
+
+export interface FitmentConflict {
+  attribute: FitmentAttribute;
+  required: string;
+  vehicle: string;
+}
+
+export interface FitmentResult {
+  status: CompatStatus;
+  label: string;
+  summary: string;
+  /** Confirmed attribute conflicts (drive RED). */
+  conflicts: FitmentConflict[];
+  /** Required attributes not yet known (drive AMBER). */
+  missing: FitmentAttribute[];
+  reasons: string[];
+}
+
+export interface FitmentQuestion {
+  id: string;
+  /** The vehicle attribute this resolves, or 'side' for a customer choice. */
+  attribute: FitmentAttribute | 'side';
+  question: string;
+  options: { label: string; value: string }[];
+}
+
+/** Audit record of a manual compatibility override. */
+export interface OverrideRecord {
+  id: ID;
+  partId: ID;
+  partName: string;
+  vehicleLabel: string;
+  status: CompatStatus;
+  reason: string;
+  employee: string;
+  at: string;
 }
 
 // ---------------------------------------------------------------------------
